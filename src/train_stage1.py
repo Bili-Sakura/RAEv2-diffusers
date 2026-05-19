@@ -1,3 +1,6 @@
+from _register_raev2_diffusers import register_raev2_diffusers
+register_raev2_diffusers()
+
 """Stage-1 RAE training script with reconstruction, LPIPS, and GAN losses."""
 
 from __future__ import annotations

@@ -1,5 +1,5 @@
 stage_1:
-  target: stage1.RAE
+  target: raev2_diffusers.models.autoencoders.autoencoder_rae.RAEModel
   params:
     encoder_name: dinov3mls-vit-l16[layers=11.13.15.17.19.21.23]
     resolution: 256

@@ -1,18 +1,22 @@
-from .sampler import Sampler
-from .transport import Transport
+from _register_raev2_diffusers import register_raev2_diffusers
 
+register_raev2_diffusers()
 
-def create_transport(config, time_dist_shift=1.0):
-    return Transport(
-        prediction=config.prediction,
-        time_dist_type=config.time_dist_type,
-        time_dist_shift=time_dist_shift,
-        t_eps=config.t_eps,
-    )
+from raev2_diffusers.schedulers.scheduling_flow_match_rae import (
+    RAEV2Sampler,
+    RAEV2Transport,
+    create_sampler,
+    create_transport,
+)
 
+Transport = RAEV2Transport
+Sampler = RAEV2Sampler
 
-def create_sampler(transport, guidance_config):
-    return Sampler(transport, guidance_config=guidance_config)
-
-
-__all__ = ["create_transport", "create_sampler", "Transport", "Sampler"]
+__all__ = [
+    "create_transport",
+    "create_sampler",
+    "Transport",
+    "Sampler",
+    "RAEV2Transport",
+    "RAEV2Sampler",
+]
