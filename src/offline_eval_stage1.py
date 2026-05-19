@@ -1,3 +1,6 @@
+from _register_raev2_diffusers import register_raev2_diffusers
+register_raev2_diffusers()
+
 #!/usr/bin/env python
 # This source code is licensed under the license found in the
 # LICENSE file in the root directory of this source tree.

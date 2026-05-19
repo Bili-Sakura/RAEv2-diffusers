@@ -5,26 +5,24 @@ from einops import rearrange
 
 
 def rotate_half(x):
-    x = rearrange(x, '... (d r) -> ... d r', r=2)
+    x = rearrange(x, "... (d r) -> ... d r", r=2)
     x1, x2 = x.unbind(dim=-1)
     x = torch.stack((-x2, x1), dim=-1)
-    return rearrange(x, '... d r -> ... (d r)')
+    return rearrange(x, "... d r -> ... (d r)")
 
 
 class RoPE(nn.Module):
-    def __init__(self, dim, vis_len, cond_len=0, theta=10000.,):
+    def __init__(self, dim, vis_len, cond_len=0, theta=10000.0):
         super().__init__()
-        # 2D RoPE for vision
-        d, T = dim // 2, int(vis_len ** 0.5)
-        vis_freqs = 1.0 / (theta ** (torch.arange(0, d, 2).float() / d))  # [D//4]
-        vis_base_angles = torch.outer(torch.arange(T).float(), vis_freqs)  # [T, D//4]
-        vis_angles = torch.cat([
-            vis_base_angles[:, None].expand(-1, T, -1),
-            vis_base_angles[None, :].expand(T, -1, -1)
-        ], dim=-1).reshape(vis_len, d)  # [T, T, D//2] -> [L', D//2]
-        # no PE for conds
-        cond_angles = torch.zeros(cond_len, dim // 2)  # [cond_len, D//2]
-        angles = torch.cat([vis_angles, cond_angles], dim=0).repeat_interleave(2, dim=-1)  # [L, D]
+        d, t = dim // 2, int(vis_len**0.5)
+        vis_freqs = 1.0 / (theta ** (torch.arange(0, d, 2).float() / d))
+        vis_base_angles = torch.outer(torch.arange(t).float(), vis_freqs)
+        vis_angles = torch.cat(
+            [vis_base_angles[:, None].expand(-1, t, -1), vis_base_angles[None, :].expand(t, -1, -1)],
+            dim=-1,
+        ).reshape(vis_len, d)
+        cond_angles = torch.zeros(cond_len, dim // 2)
+        angles = torch.cat([vis_angles, cond_angles], dim=0).repeat_interleave(2, dim=-1)
         self.register_buffer("freqs_cos", angles.cos())
         self.register_buffer("freqs_sin", angles.sin())
 
@@ -35,9 +33,6 @@ class RoPE(nn.Module):
 class SwiGLUFFN(nn.Module):
     def __init__(self, in_features: int, hidden_features: int):
         super().__init__()
-        self.in_features = in_features
-        self.hidden_features = hidden_features
-
         self.w1 = nn.Linear(in_features, hidden_features)
         self.w2 = nn.Linear(in_features, hidden_features)
         self.w3 = nn.Linear(hidden_features, in_features)
@@ -62,9 +57,8 @@ class RMSNorm(torch.nn.Module):
 class NormAttention(nn.Module):
     def __init__(self, dim: int, num_heads: int):
         super().__init__()
-        assert dim % num_heads == 0, 'dim should be divisible by num_heads'
+        assert dim % num_heads == 0, "dim should be divisible by num_heads"
         self.num_heads, self.dim, self.head_dim = num_heads, dim, dim // num_heads
-
         self.q = nn.Linear(dim, dim)
         self.k = nn.Linear(dim, dim)
         self.v = nn.Linear(dim, dim)
@@ -73,15 +67,15 @@ class NormAttention(nn.Module):
         self.k_norm = RMSNorm(self.head_dim)
 
     def forward(self, x, rope, attn_mask=None):
-        B, N, _ = x.shape
-        q = self.q(x).reshape(B, N, self.num_heads, self.head_dim).permute(0, 2, 1, 3)
-        k = self.k(x).reshape(B, N, self.num_heads, self.head_dim).permute(0, 2, 1, 3)
-        v = self.v(x).reshape(B, N, self.num_heads, self.head_dim).permute(0, 2, 1, 3)
+        b, n, _ = x.shape
+        q = self.q(x).reshape(b, n, self.num_heads, self.head_dim).permute(0, 2, 1, 3)
+        k = self.k(x).reshape(b, n, self.num_heads, self.head_dim).permute(0, 2, 1, 3)
+        v = self.v(x).reshape(b, n, self.num_heads, self.head_dim).permute(0, 2, 1, 3)
         q = self.q_norm(q)
         k = self.k_norm(k)
         q, k = rope(q), rope(k)
         out = F.scaled_dot_product_attention(q, k, v, attn_mask=attn_mask)
-        out = out.permute(0, 2, 1, 3).reshape(B, N, self.dim)
+        out = out.permute(0, 2, 1, 3).reshape(b, n, self.dim)
         return self.proj(out)
 
 
@@ -103,13 +97,21 @@ class GaussianFourierEmbedding(nn.Module):
         if return_base_embed:
             t_embed = t_embed.unsqueeze(1)
             return t_embed, self.learnable_tokens + t_embed
-        else:
-            return self.learnable_tokens + t_embed.unsqueeze(1)
+        return self.learnable_tokens + t_embed.unsqueeze(1)
 
 
 class ConditionEmbedder(nn.Module):
-    def __init__(self, hidden_size, num_classes=1000, context_dim=768, condition_type="label", n_tokens=8,
-                 latent_in_channels=768, latent_patch_size=1, n_action_tokens=4):
+    def __init__(
+        self,
+        hidden_size,
+        num_classes=1000,
+        context_dim=768,
+        condition_type="label",
+        n_tokens=8,
+        latent_in_channels=768,
+        latent_patch_size=1,
+        n_action_tokens=4,
+    ):
         super().__init__()
         self.condition_type = condition_type
         self.hidden_size = hidden_size
@@ -121,10 +123,11 @@ class ConditionEmbedder(nn.Module):
             self.norm = RMSNorm(context_dim)
             self.proj = nn.Linear(context_dim, hidden_size)
         elif condition_type == "nwm":
-            # Each (already RAE-encoded) context latent frame -> hidden_size patch tokens.
             self.context_patch_embed = nn.Conv2d(
-                latent_in_channels, hidden_size,
-                kernel_size=latent_patch_size, stride=latent_patch_size,
+                latent_in_channels,
+                hidden_size,
+                kernel_size=latent_patch_size,
+                stride=latent_patch_size,
             )
             self.n_action_tokens = n_action_tokens
             self.action_proj = nn.Linear(3, hidden_size)
@@ -137,15 +140,14 @@ class ConditionEmbedder(nn.Module):
 
     def forward(self, y) -> torch.Tensor:
         if self.condition_type == "nwm":
-            ctx = y["context_latents"]                              # (B, K, C, H, W)
-            B, K = ctx.shape[:2]
-            patches = self.context_patch_embed(ctx.flatten(0, 1))   # (B*K, hidden, h', w')
-            patches = patches.flatten(2).transpose(1, 2)            # (B*K, P, hidden)
-            patches = patches.reshape(B, K * patches.shape[1], -1)  # (B, K*P, hidden)
+            ctx = y["context_latents"]
+            b, k = ctx.shape[:2]
+            patches = self.context_patch_embed(ctx.flatten(0, 1))
+            patches = patches.flatten(2).transpose(1, 2)
+            patches = patches.reshape(b, k * patches.shape[1], -1)
             act_tokens = self.action_tokens + self.action_proj(y["action"]).unsqueeze(1)
-            time_token = self.time_emb(y["rel_time"].squeeze(-1))   # (B, 1, hidden)
+            time_token = self.time_emb(y["rel_time"].squeeze(-1))
             return torch.cat([patches, act_tokens, time_token], dim=1)
         if self.condition_type == "label":
             return self.learnable_tokens + self.embedding_table(y).unsqueeze(1)
-        else:
-            return self.proj(self.norm(y))
+        return self.proj(self.norm(y))

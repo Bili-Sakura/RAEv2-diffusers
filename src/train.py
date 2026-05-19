@@ -1,3 +1,6 @@
+from _register_raev2_diffusers import register_raev2_diffusers
+register_raev2_diffusers()
+
 """Stage 2 training script for flow matching on RAE latents."""
 
 import argparse
